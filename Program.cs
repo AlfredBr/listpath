@@ -1,195 +1,137 @@
-using System.Text;
+// listpath — inspect and tidy the Windows PATH.
+//   listpath              list the PATH, flagging problems and showing scope
+//   listpath --clean      preview a cleaned User PATH (dry-run)
+//   listpath --optimize   preview a cleaned + reordered User PATH (dry-run)
+//   listpath --clean --apply / --optimize --apply   persist to the User PATH
+//   listpath --help
 
-// listpath — lists the components of the PATH, flagging missing folders,
-// non-directories, empty/invalid entries, and duplicates.
+return Cli.Run(args);
 
-var rawPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-var entries = PathInspector.Analyze(rawPath);
-PathInspector.Render(entries);
-
-return entries.Any(e => e.Status.HasFlag(EntryStatus.Missing)
-                     || e.Status.HasFlag(EntryStatus.NotADirectory)
-                     || e.Status.HasFlag(EntryStatus.Empty)
-                     || e.Status.HasFlag(EntryStatus.InvalidChars))
-    ? 1
-    : 0;
-
-[Flags]
-enum EntryStatus
+static class Cli
 {
-    Ok            = 0,
-    Empty         = 1 << 0,
-    InvalidChars  = 1 << 1,
-    Missing       = 1 << 2,
-    NotADirectory = 1 << 3,
-    Duplicate     = 1 << 4,
-}
-
-/// <summary>One component of the PATH and everything we computed about it.</summary>
-sealed record PathEntry(int Index, string Raw)
-{
-    public string? NormalizedKey { get; set; }
-    public EntryStatus Status { get; set; } = EntryStatus.Ok;
-
-    /// <summary>1-based index of the first entry this one duplicates, if any.</summary>
-    public int DuplicateOf { get; set; }
-}
-
-static class PathInspector
-{
-    /// <summary>
-    /// Pure analysis: takes a raw PATH string, returns each component flagged.
-    /// No console or environment access, so it is easy to reason about and test.
-    /// </summary>
-    public static List<PathEntry> Analyze(string rawPath)
+    public static int Run(string[] args)
     {
-        var entries = rawPath
-            .Split(Path.PathSeparator)
-            .Select((raw, i) => new PathEntry(i + 1, raw))
-            .ToList();
+        var apply = false;
+        string? command = null;
 
-        // Maps a normalized path key to the 1-based index that first used it.
-        var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var entry in entries)
+        foreach (var arg in args)
         {
-            var trimmed = entry.Raw.Trim();
-
-            if (trimmed.Length == 0)
+            switch (arg.ToLowerInvariant())
             {
-                entry.Status |= EntryStatus.Empty;
-                continue;
-            }
-
-            string normalized;
-            try
-            {
-                if (trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
-                {
-                    entry.Status |= EntryStatus.InvalidChars;
-                    continue;
-                }
-
-                // Resolve to a full path and strip trailing separators so that
-                // "C:\Bin", "c:\bin\" and "C:\Bin\\" collapse to one key.
-                normalized = Path.GetFullPath(trimmed)
-                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            }
-            catch (Exception)
-            {
-                entry.Status |= EntryStatus.InvalidChars;
-                continue;
-            }
-
-            entry.NormalizedKey = normalized;
-
-            if (seen.TryGetValue(normalized, out var firstIndex))
-            {
-                entry.Status |= EntryStatus.Duplicate;
-                entry.DuplicateOf = firstIndex;
-            }
-            else
-            {
-                seen[normalized] = entry.Index;
-            }
-
-            // Existence checks are independent of duplication.
-            if (Directory.Exists(normalized))
-            {
-                // ok as a directory
-            }
-            else if (File.Exists(normalized))
-            {
-                entry.Status |= EntryStatus.NotADirectory;
-            }
-            else
-            {
-                entry.Status |= EntryStatus.Missing;
+                case "--help" or "-h" or "-?":
+                    PrintHelp();
+                    return 0;
+                case "--apply":
+                    apply = true;
+                    break;
+                case "--clean" or "--optimize" when command is null:
+                    command = arg.ToLowerInvariant();
+                    break;
+                case "--clean" or "--optimize":
+                    Renderer.RenderError("specify only one of --clean or --optimize.");
+                    return 2;
+                default:
+                    Renderer.RenderError($"unknown argument '{arg}'. Try --help.");
+                    return 2;
             }
         }
 
-        return entries;
-    }
-
-    public static void Render(IReadOnlyList<PathEntry> entries)
-    {
-        Console.OutputEncoding = Encoding.UTF8;
-        var color = UseColor();
-
-        var ok = 0;
-        var missing = 0;
-        var notDir = 0;
-        var empty = 0;
-        var invalid = 0;
-        var duplicate = 0;
-
-        var width = entries.Count.ToString().Length;
-
-        foreach (var entry in entries)
+        if (command is null)
         {
-            var (emoji, note, fg) = Describe(entry);
-
-            if (entry.Status == EntryStatus.Ok) ok++;
-            if (entry.Status.HasFlag(EntryStatus.Missing)) missing++;
-            if (entry.Status.HasFlag(EntryStatus.NotADirectory)) notDir++;
-            if (entry.Status.HasFlag(EntryStatus.Empty)) empty++;
-            if (entry.Status.HasFlag(EntryStatus.InvalidChars)) invalid++;
-            if (entry.Status.HasFlag(EntryStatus.Duplicate)) duplicate++;
-
-            var index = entry.Index.ToString().PadLeft(width);
-            var text = entry.Status.HasFlag(EntryStatus.Empty) ? "(empty entry)" : entry.Raw;
-            var line = $"{index}. {emoji} {text}{note}";
-
-            if (color && fg is { } c)
+            if (apply)
             {
-                Console.ForegroundColor = c;
-                Console.WriteLine(line);
-                Console.ResetColor();
+                Renderer.RenderError("--apply requires --clean or --optimize.");
+                return 2;
             }
-            else
-            {
-                Console.WriteLine(line);
-            }
+            return ListCommand();
         }
 
-        Console.WriteLine();
-        var parts = new List<string>();
-        if (ok > 0) parts.Add($"{ok} ok");
-        if (missing > 0) parts.Add($"{missing} missing");
-        if (notDir > 0) parts.Add($"{notDir} not-a-folder");
-        if (empty > 0) parts.Add($"{empty} empty");
-        if (invalid > 0) parts.Add($"{invalid} invalid");
-        if (duplicate > 0) parts.Add($"{duplicate} duplicate");
-        var detail = parts.Count > 0 ? " — " + string.Join(", ", parts) : string.Empty;
-        Console.WriteLine($"Summary: {entries.Count} entr{(entries.Count == 1 ? "y" : "ies")}{detail}");
+        return TransformCommand(command, apply);
     }
 
-    /// <summary>Picks the emoji, trailing note, and color for an entry.</summary>
-    static (string Emoji, string Note, ConsoleColor? Color) Describe(PathEntry entry)
+    static int ListCommand()
     {
-        // Error states win the color (red); the duplicate note is appended on top.
-        var dupNote = entry.Status.HasFlag(EntryStatus.Duplicate)
-            ? $"  (duplicate of #{entry.DuplicateOf})"
-            : string.Empty;
+        var entries = PathInspector.Analyze(PathStore.ProcessPath);
+        PathStore.TagScopes(entries, PathStore.MachinePath, PathStore.UserPath);
+        Renderer.RenderList(entries);
 
-        if (entry.Status.HasFlag(EntryStatus.Empty))
-            return ("🚫", "", ConsoleColor.Red);
-        if (entry.Status.HasFlag(EntryStatus.InvalidChars))
-            return ("⛔", "  (invalid path)" + dupNote, ConsoleColor.Red);
-        if (entry.Status.HasFlag(EntryStatus.Missing))
-            return ("❌", "  (missing)" + dupNote, ConsoleColor.Red);
-        if (entry.Status.HasFlag(EntryStatus.NotADirectory))
-            return ("📄", "  (not a folder)" + dupNote, ConsoleColor.Red);
-        if (entry.Status.HasFlag(EntryStatus.Duplicate))
-            return ("⚠️", dupNote, ConsoleColor.Yellow);
-
-        return ("✅", "", ConsoleColor.Green);
+        return entries.Any(IsProblem) ? 1 : 0;
     }
 
-    static bool UseColor()
+    static int TransformCommand(string command, bool apply)
     {
-        if (Environment.GetEnvironmentVariable("NO_COLOR") is { Length: > 0 })
-            return false;
-        return !Console.IsOutputRedirected;
+        var userPath = PathStore.UserPath;
+
+        // Analyze the User PATH, seeding Machine entries so User dups of system
+        // dirs are caught. Only the User PATH is ever modified.
+        var machineKeys = PathInspector.NormalizedKeys(PathStore.MachinePath);
+        var entries = PathInspector.Analyze(userPath, machineKeys);
+
+        var result = command == "--optimize"
+            ? PathTransformer.Optimize(entries)
+            : PathTransformer.Clean(entries);
+
+        var reordered = command == "--optimize";
+        var changed = result.Removed.Count > 0
+            || !string.Equals(result.ToPathString(), userPath.Trim(), StringComparison.Ordinal);
+
+        if (!changed)
+        {
+            Renderer.RenderNothingToDo("User PATH");
+            return 0;
+        }
+
+        Renderer.RenderDiff(command.TrimStart('-'), result, reordered);
+
+        if (!apply)
+        {
+            Console.WriteLine();
+            Console.WriteLine($"Run with --apply to write this to your User PATH.");
+            return 0;
+        }
+
+        try
+        {
+            var backup = PathStore.ApplyUserPath(userPath, result.ToPathString());
+            Renderer.RenderApplied(command.TrimStart('-'), backup);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Renderer.RenderError($"failed to write User PATH: {ex.Message}");
+            return 1;
+        }
+    }
+
+    static bool IsProblem(PathEntry e) =>
+        e.Status.HasFlag(EntryStatus.Missing)
+        || e.Status.HasFlag(EntryStatus.NotADirectory)
+        || e.Status.HasFlag(EntryStatus.Empty)
+        || e.Status.HasFlag(EntryStatus.InvalidChars);
+
+    static void PrintHelp()
+    {
+        Console.WriteLine("""
+            listpath — inspect and tidy the Windows PATH.
+
+            Usage:
+              listpath                 List PATH components, flagging problems and
+                                       showing each entry's scope (system/user/both).
+              listpath --clean         Preview a cleaned User PATH: drops empty,
+                                       invalid, missing, and duplicate entries.
+              listpath --optimize      Preview a cleaned + reordered User PATH
+                                       (system dirs first, related tools grouped).
+              listpath --clean --apply
+              listpath --optimize --apply
+                                       Persist the result to the User PATH after
+                                       writing a timestamped backup.
+              listpath --help          Show this help.
+
+            Notes:
+              * Only the User PATH is modified; the Machine PATH (admin) is left as-is.
+              * Open shells won't see an applied change until restarted.
+              * Applying expands any %VAR% references stored in the User PATH (v1).
+              * Set NO_COLOR or redirect output to disable colors.
+            """);
     }
 }
