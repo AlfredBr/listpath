@@ -33,9 +33,9 @@ static class Renderer
 
     // ---- diff view (--clean / --optimize dry-run) ---------------------------
 
-    public static void RenderDiff(string command, TransformResult result, bool reordered)
+    public static void RenderDiff(string command, string targetLabel, TransformResult result, bool reordered)
     {
-        Console.WriteLine($"Proposed User PATH after {command}:");
+        Console.WriteLine($"Proposed {targetLabel} after {command}:");
         Console.WriteLine();
 
         var verb = reordered ? "result (in new order)" : "kept";
@@ -64,14 +64,27 @@ static class Renderer
         Console.WriteLine(result.ToPathString());
     }
 
-    public static void RenderApplied(string command, string backupPath)
+    public static void RenderApplyHint(string targetLabel) =>
+        Console.WriteLine($"{Environment.NewLine}Run with --apply to write this to your {targetLabel}.");
+
+    public static void RenderApplied(string command, string targetLabel, string backupPath, bool machine)
     {
         Console.WriteLine();
-        WriteLine($"Applied {command} to your User PATH.", ConsoleColor.Green);
-        Console.WriteLine($"Backup of the previous value: {backupPath}");
-        Console.WriteLine("Restore it with:");
-        Console.WriteLine($"  [Environment]::SetEnvironmentVariable('PATH', (Get-Content -Raw '{backupPath}'), 'User')");
+        WriteLine($"Applied {command} to your {targetLabel}.", ConsoleColor.Green);
+        Console.WriteLine($"Backup of the previous raw value: {backupPath}");
+        Console.WriteLine("Restore it with" + (machine ? " (in an elevated shell)" : "") + ":");
+        var scope = machine ? "Machine" : "User";
+        Console.WriteLine($"  [Environment]::SetEnvironmentVariable('PATH', (Get-Content -Raw '{backupPath}'), '{scope}')");
         WriteLine("Open shells won't see the change until restarted.", ConsoleColor.Yellow);
+    }
+
+    public static void RenderNeedsElevation(string exePath, string command)
+    {
+        WriteLine("error: writing the system (Machine) PATH requires administrator rights.", ConsoleColor.Red);
+        Console.WriteLine("Re-run the same command from an elevated terminal:");
+        Console.WriteLine($"  {exePath} --machine {command} --apply");
+        Console.WriteLine("Or launch it elevated from here:");
+        Console.WriteLine($"  Start-Process '{exePath}' -Verb RunAs -ArgumentList '--machine','{command}','--apply'");
     }
 
     public static void RenderNothingToDo(string scopeLabel) =>

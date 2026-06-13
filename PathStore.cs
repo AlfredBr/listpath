@@ -1,9 +1,25 @@
+using System.Security.Principal;
+using Microsoft.Win32;
+
+/// <summary>Which persistent PATH a transform/apply operates on.</summary>
+enum PathTarget { User, Machine }
+
 /// <summary>
 /// Reads and writes the various PATH scopes, and backs up before changing them.
-/// The only component that touches the environment / filesystem for PATH state.
+/// The only component that touches the environment / registry for PATH state.
+///
+/// List mode uses the expanded values (<see cref="ProcessPath"/> etc.). Transform
+/// and apply use the RAW registry values so %VAR% references and the
+/// REG_EXPAND_SZ value type survive a round-trip.
 /// </summary>
 static class PathStore
 {
+    const string UserSubKey = "Environment";
+    const string MachineSubKey =
+        @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+
+    // ---- expanded values (list view / scope tagging) ------------------------
+
     public static string ProcessPath =>
         Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
 
@@ -12,6 +28,15 @@ static class PathStore
 
     public static string UserPath =>
         Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User) ?? string.Empty;
+
+    public static string Label(PathTarget target) =>
+        target == PathTarget.Machine ? "system (Machine) PATH" : "User PATH";
+
+    public static bool IsElevated()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+    }
 
     /// <summary>
     /// Tags each entry with the scope its normalized key belongs to, by membership
@@ -39,25 +64,45 @@ static class PathStore
         }
     }
 
-    /// <summary>
-    /// Persists a new User PATH after writing a timestamped backup of the old value.
-    /// Returns the backup file path.
-    /// </summary>
-    public static string ApplyUserPath(string oldValue, string newValue)
+    // ---- raw registry access (transform / apply) ----------------------------
+
+    /// <summary>Raw, unexpanded PATH value from the registry (keeps %VAR% intact).</summary>
+    public static string ReadRaw(PathTarget target)
     {
-        var backup = WriteBackup(oldValue);
-        Environment.SetEnvironmentVariable("PATH", newValue, EnvironmentVariableTarget.User);
+        using var key = OpenKey(target, writable: false);
+        return key?.GetValue("Path", string.Empty,
+            RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? string.Empty;
+    }
+
+    /// <summary>
+    /// Backs up the old raw value, then writes the new value as REG_EXPAND_SZ so
+    /// %VAR% references and the value type are preserved. Returns the backup path.
+    /// Writing Machine requires elevation (callers pre-flight this).
+    /// </summary>
+    public static string Apply(PathTarget target, string oldRaw, string newRaw)
+    {
+        var backup = WriteBackup(target, oldRaw);
+        using var key = OpenKey(target, writable: true)
+            ?? throw new InvalidOperationException("Environment registry key not found.");
+        key.SetValue("Path", newRaw, RegistryValueKind.ExpandString);
         return backup;
     }
 
-    static string WriteBackup(string oldValue)
+    static RegistryKey? OpenKey(PathTarget target, bool writable) => target switch
+    {
+        PathTarget.User    => Registry.CurrentUser.OpenSubKey(UserSubKey, writable),
+        PathTarget.Machine => Registry.LocalMachine.OpenSubKey(MachineSubKey, writable),
+        _                  => null,
+    };
+
+    static string WriteBackup(PathTarget target, string oldValue)
     {
         var dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             ".listpath-backups");
         Directory.CreateDirectory(dir);
 
-        var file = Path.Combine(dir, $"User-PATH-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+        var file = Path.Combine(dir, $"{target}-PATH-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
         File.WriteAllText(file, oldValue);
         return file;
     }

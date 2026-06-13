@@ -1,8 +1,8 @@
 // listpath — inspect and tidy the Windows PATH.
-//   listpath              list the PATH, flagging problems and showing scope
-//   listpath --clean      preview a cleaned User PATH (dry-run)
-//   listpath --optimize   preview a cleaned + reordered User PATH (dry-run)
-//   listpath --clean --apply / --optimize --apply   persist to the User PATH
+//   listpath                          list the PATH, flagging problems and scope
+//   listpath [--user|--machine] --clean      preview a cleaned PATH (dry-run)
+//   listpath [--user|--machine] --optimize   preview a cleaned + reordered PATH
+//   listpath ... --apply              persist the change (Machine needs admin)
 //   listpath --help
 
 return Cli.Run(args);
@@ -12,6 +12,8 @@ static class Cli
     public static int Run(string[] args)
     {
         var apply = false;
+        var target = PathTarget.User;
+        var targetSet = false;
         string? command = null;
 
         foreach (var arg in args)
@@ -23,6 +25,15 @@ static class Cli
                     return 0;
                 case "--apply":
                     apply = true;
+                    break;
+                case "--user" or "--machine" when targetSet:
+                    Renderer.RenderError("specify only one of --user or --machine.");
+                    return 2;
+                case "--user":
+                    target = PathTarget.User; targetSet = true;
+                    break;
+                case "--machine":
+                    target = PathTarget.Machine; targetSet = true;
                     break;
                 case "--clean" or "--optimize" when command is null:
                     command = arg.ToLowerInvariant();
@@ -38,15 +49,15 @@ static class Cli
 
         if (command is null)
         {
-            if (apply)
+            if (apply || targetSet)
             {
-                Renderer.RenderError("--apply requires --clean or --optimize.");
+                Renderer.RenderError("--apply / --user / --machine require --clean or --optimize.");
                 return 2;
             }
             return ListCommand();
         }
 
-        return TransformCommand(command, apply);
+        return TransformCommand(command, target, apply);
     }
 
     static int ListCommand()
@@ -58,47 +69,58 @@ static class Cli
         return entries.Any(IsProblem) ? 1 : 0;
     }
 
-    static int TransformCommand(string command, bool apply)
+    static int TransformCommand(string command, PathTarget target, bool apply)
     {
-        var userPath = PathStore.UserPath;
+        var label = PathStore.Label(target);
 
-        // Analyze the User PATH, seeding Machine entries so User dups of system
-        // dirs are caught. Only the User PATH is ever modified.
-        var machineKeys = PathInspector.NormalizedKeys(PathStore.MachinePath);
-        var entries = PathInspector.Analyze(userPath, machineKeys);
+        // Read the RAW registry value so %VAR% references survive into the output
+        // and any write-back. User clean seeds Machine keys (so a User dup of a
+        // system dir is caught); Machine clean dedups within itself only.
+        var rawPath = PathStore.ReadRaw(target);
+        var seed = target == PathTarget.User
+            ? PathInspector.NormalizedKeys(PathStore.MachinePath)
+            : Enumerable.Empty<string>();
 
-        var result = command == "--optimize"
+        var entries = PathInspector.Analyze(rawPath, seed);
+
+        var reordered = command == "--optimize";
+        var result = reordered
             ? PathTransformer.Optimize(entries)
             : PathTransformer.Clean(entries);
 
-        var reordered = command == "--optimize";
         var changed = result.Removed.Count > 0
-            || !string.Equals(result.ToPathString(), userPath.Trim(), StringComparison.Ordinal);
+            || !string.Equals(result.ToPathString(), rawPath.Trim(), StringComparison.Ordinal);
 
         if (!changed)
         {
-            Renderer.RenderNothingToDo("User PATH");
+            Renderer.RenderNothingToDo(label);
             return 0;
         }
 
-        Renderer.RenderDiff(command.TrimStart('-'), result, reordered);
+        Renderer.RenderDiff(command.TrimStart('-'), label, result, reordered);
 
         if (!apply)
         {
-            Console.WriteLine();
-            Console.WriteLine($"Run with --apply to write this to your User PATH.");
+            Renderer.RenderApplyHint(label);
             return 0;
+        }
+
+        // Writing the Machine PATH needs admin; refuse cleanly before touching it.
+        if (target == PathTarget.Machine && !PathStore.IsElevated())
+        {
+            Renderer.RenderNeedsElevation(Environment.ProcessPath ?? "listpath", command);
+            return 3;
         }
 
         try
         {
-            var backup = PathStore.ApplyUserPath(userPath, result.ToPathString());
-            Renderer.RenderApplied(command.TrimStart('-'), backup);
+            var backup = PathStore.Apply(target, rawPath, result.ToPathString());
+            Renderer.RenderApplied(command.TrimStart('-'), label, backup, target == PathTarget.Machine);
             return 0;
         }
         catch (Exception ex)
         {
-            Renderer.RenderError($"failed to write User PATH: {ex.Message}");
+            Renderer.RenderError($"failed to write {label}: {ex.Message}");
             return 1;
         }
     }
@@ -117,20 +139,23 @@ static class Cli
             Usage:
               listpath                 List PATH components, flagging problems and
                                        showing each entry's scope (system/user/both).
-              listpath --clean         Preview a cleaned User PATH: drops empty,
-                                       invalid, missing, and duplicate entries.
-              listpath --optimize      Preview a cleaned + reordered User PATH
+              listpath --clean         Preview a cleaned PATH: drops empty, invalid,
+                                       missing, and duplicate entries.
+              listpath --optimize      Preview a cleaned + reordered PATH
                                        (system dirs first, related tools grouped).
-              listpath --clean --apply
-              listpath --optimize --apply
-                                       Persist the result to the User PATH after
-                                       writing a timestamped backup.
+              listpath --apply         With --clean/--optimize, persist the result
+                                       after writing a timestamped backup.
+
+            Target (default --user):
+              --user                   Operate on the User PATH (no admin needed).
+              --machine                Operate on the system PATH. Previews work
+                                       unelevated; --apply requires an admin shell.
+
               listpath --help          Show this help.
 
             Notes:
-              * Only the User PATH is modified; the Machine PATH (admin) is left as-is.
+              * Apply preserves %VAR% references and the REG_EXPAND_SZ value type.
               * Open shells won't see an applied change until restarted.
-              * Applying expands any %VAR% references stored in the User PATH (v1).
               * Set NO_COLOR or redirect output to disable colors.
             """);
     }

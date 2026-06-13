@@ -14,11 +14,18 @@ Spec: `docs/superpowers/specs/2026-06-13-path-edit-commands-design.md`
 - [x] Expand `%VAR%` references during normalization (fixes `%USERPROFILE%\...`).
 - [x] Verify against crafted PATH and real env (dry-run only).
 
-## Deferred (post-v1)
-- [ ] **Preserve unexpanded registry values on apply.** v1 reads/writes the User
-  PATH via `Environment.GetEnvironmentVariable/SetEnvironmentVariable(..., User)`,
-  which expands `%VAR%` references and rewrites the value as plain `REG_SZ`. A
-  later version should read/write the raw `REG_EXPAND_SZ` value from
-  `HKCU\Environment` directly to keep `%VAR%` indirection intact. (Confirmed real:
-  the live User PATH is `REG_EXPAND_SZ` and contains `%USERPROFILE%` references.)
-- [ ] Optional `--machine` target (requires elevation) for cleaning the system PATH.
+## Done
+- [x] **`--machine` / `--user` targets.** Spec:
+  `docs/superpowers/specs/2026-06-13-machine-path-support-design.md`. Machine apply
+  requires elevation (refuses with retry instructions); previews work unelevated.
+- [x] **Lossless apply.** Reads the raw registry value (`DoNotExpandEnvironmentNames`)
+  and writes back as `REG_EXPAND_SZ`, preserving `%VAR%` references and value type
+  for both User and Machine. (Closes the prior v1 `REG_SZ` caveat.)
+
+## Notes / not yet verified
+- [ ] End-to-end `--apply` was NOT live-tested against a real registry value (doing
+  so corrupted the real PATH during dev — see memory). Dry-run transform + raw
+  preservation + the write-as-ExpandString API are each verified separately. Verify
+  apply via a throwaway registry target before trusting it blind.
+- [ ] Optional: broadcast `WM_SETTINGCHANGE` after apply so Explorer-launched
+  processes pick up the change without a reboot.
