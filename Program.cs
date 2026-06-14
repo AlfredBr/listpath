@@ -2,6 +2,8 @@
 //   listpath                          list the PATH, flagging problems and scope
 //   listpath [--user|--machine] --clean      preview a cleaned PATH (dry-run)
 //   listpath [--user|--machine] --optimize   preview a cleaned + reordered PATH
+//   listpath [--user|--machine] --remove <path>  preview removing a named entry (repeatable)
+//   listpath [--user|--machine] --prune      interactively pick entries to remove
 //   listpath ... --apply              persist the change (Machine needs admin)
 //   listpath --help
 
@@ -274,6 +276,9 @@ static class Cli
                                        missing, and duplicate entries.
               listpath --optimize      Preview a cleaned + reordered PATH
                                        (system dirs first, related tools grouped).
+              listpath --remove <path>   Preview removing the named entry/entries
+                                         (repeatable). Surgical: only what you name.
+              listpath --prune           Interactively pick entries to remove.
               listpath --apply         With --clean/--optimize, persist the result
                                        after writing a timestamped backup.
 

@@ -21,6 +21,8 @@ Spec: `docs/superpowers/specs/2026-06-13-path-edit-commands-design.md`
 - [x] **Lossless apply.** Reads the raw registry value (`DoNotExpandEnvironmentNames`)
   and writes back as `REG_EXPAND_SZ`, preserving `%VAR%` references and value type
   for both User and Machine. (Closes the prior v1 `REG_SZ` caveat.)
+- [x] `--remove <path>` and interactive `--prune` (Spectre.Console). Spec:
+  `docs/superpowers/specs/2026-06-13-remove-prune-design.md`.
 
 ## Notes
 - [x] End-to-end `--apply` verified against a throwaway HKCU key via the
