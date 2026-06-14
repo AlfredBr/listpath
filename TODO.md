@@ -30,6 +30,9 @@ Spec: `docs/superpowers/specs/2026-06-13-path-edit-commands-design.md`
 
 - [x] Broadcast `WM_SETTINGCHANGE` after apply so newly-launched processes pick up
   the change without a reboot. (PathStore.BroadcastEnvironmentChange.)
+- [x] Scope tagging by occurrence count, not set membership: surplus (shell-
+  injected) duplicates now tag `[session]` instead of being mislabeled
+  `[system]`/`[user]`. (PathStore.TagScopes.)
 
 ## Roadmap
 - [ ] Automated test project (xUnit) around the pure transforms.

@@ -21,7 +21,8 @@ Summary: 4 entries — 1 ok, 1 missing, 1 not-a-folder, 1 duplicate
     ⛔ invalid characters · ⚠️ duplicate · ✅ healthy
   - A colored **scope tag** shows where each entry comes from: `[system]`
     (Machine PATH), `[user]` (User PATH), `[both]`, or `[session]` (present only
-    in the live process, e.g. injected by a dev shell).
+    in the live process — injected by a dev shell, or a surplus duplicate beyond
+    what the registry holds; see [Scopes](#scopes-and-the-merged-path-trap)).
 - **`--clean`** removes empty, invalid, missing, and duplicate entries.
 - **`--optimize`** cleans, then reorders: canonical system dirs first, then
   related tools grouped together (Visual Studio, CUDA, Python, …).
@@ -93,8 +94,17 @@ entry. The first occurrence is kept; later ones are flagged ⚠️.
 
 ### Scopes and the "merged-PATH trap"
 List mode reads the **process** `PATH`, which Windows builds by merging
-**Machine + User**. Scope tags are computed by membership in the Machine vs User
-registry key sets (not by position).
+**Machine + User**. Scope tags are computed by **occurrence counting**: the
+Machine and User PATHs each supply a fixed number of occurrences per normalized
+key, entries are walked in order, and each registry-backed occurrence is
+"consumed". Any **surplus** occurrence — more than the registry accounts for — is
+session-injected and tagged `[session]`.
+
+This is why a duplicate can show `[session]`: e.g. pwsh prepends its own
+`$PSHOME` (`C:\Program Files\PowerShell\7`) to the process `PATH` at startup, on
+top of the copy already in the Machine `PATH`. The registry has it once, so the
+extra live copy is correctly flagged `[session]` and `--clean` leaves the registry
+untouched. See [Troubleshooting](#troubleshooting).
 
 Because of this merge, `--clean`/`--optimize` operate on **one target only**
 (User by default). When cleaning the **User** PATH, Machine entries are seeded as
@@ -123,6 +133,26 @@ the exact restore command. After writing it broadcasts `WM_SETTINGCHANGE`.
 - Machine PATH: `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`
   — requires an elevated shell. Without it, `--machine --apply` refuses **before
   writing** and prints the elevated retry command (exit 3).
+
+## Troubleshooting
+
+**A duplicate won't go away, even after `--clean --apply`.**
+Check its scope tag:
+
+- `⚠️ [session]` — the duplicate is **injected into your shell at startup**, not
+  stored in any registry `PATH`. Editing `PATH` can't remove it; it reappears each
+  launch. The classic case is pwsh adding its own `$PSHOME` on top of the Machine
+  entry. Harmless — `PATH` resolves left-to-right. To stop it you'd change whatever
+  launches the shell, not `PATH`.
+- `⚠️ [system]` — it's in the **Machine** `PATH`. `--clean` defaults to User and
+  won't touch it. Run `--machine --clean --apply` from an **elevated** shell.
+- `⚠️ [user]` — `listpath --clean --apply` removes it. If it persists, you're
+  looking in the **same shell** you applied from (it keeps a cached `PATH`) — open
+  a new terminal.
+
+**`--machine --apply` says "nothing to do" but I see a `[system]` duplicate.**
+The registry holds it once; the extra copy is `[session]` (injected). The tool is
+correct — there's nothing in the registry to remove.
 
 ## Project structure
 

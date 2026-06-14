@@ -47,29 +47,46 @@ static class PathStore
     }
 
     /// <summary>
-    /// Tags each entry with the scope its normalized key belongs to, by membership
-    /// in the Machine and User key sets (rather than fragile positional guessing).
+    /// Tags each process-PATH entry with the scope that backs it. The Machine and
+    /// User PATHs supply a fixed number of occurrences per normalized key; entries
+    /// are walked in order and each registry-backed occurrence is "consumed".
+    /// Surplus occurrences (more than the registry accounts for) are session-
+    /// injected — e.g. a shell prepending its own dir — and tagged Unknown.
     /// </summary>
     public static void TagScopes(IEnumerable<PathEntry> entries, string machinePath, string userPath)
     {
-        var machine = new HashSet<string>(PathInspector.NormalizedKeys(machinePath), StringComparer.OrdinalIgnoreCase);
-        var user = new HashSet<string>(PathInspector.NormalizedKeys(userPath), StringComparer.OrdinalIgnoreCase);
+        var machine = CountKeys(machinePath);
+        var user = CountKeys(userPath);
+        var consumed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var entry in entries)
         {
             if (entry.NormalizedKey is not { } key)
                 continue;
 
-            var inMachine = machine.Contains(key);
-            var inUser = user.Contains(key);
-            entry.Scope = (inMachine, inUser) switch
-            {
-                (true, true)  => PathScope.Both,
-                (true, false) => PathScope.Machine,
-                (false, true) => PathScope.User,
-                _             => PathScope.Unknown,
-            };
+            var inMachine = machine.GetValueOrDefault(key);
+            var inUser = user.GetValueOrDefault(key);
+            var used = consumed.GetValueOrDefault(key);
+
+            entry.Scope = used < inMachine + inUser
+                ? (inMachine > 0, inUser > 0) switch
+                {
+                    (true, true)  => PathScope.Both,
+                    (true, false) => PathScope.Machine,
+                    _             => PathScope.User,
+                }
+                : PathScope.Unknown;   // surplus occurrence = session-injected
+
+            consumed[key] = used + 1;
         }
+    }
+
+    static Dictionary<string, int> CountKeys(string rawPath)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in PathInspector.NormalizedKeys(rawPath))
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+        return counts;
     }
 
     // ---- raw registry access (transform / apply) ----------------------------

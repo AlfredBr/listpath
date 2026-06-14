@@ -16,13 +16,20 @@ Machine PATH entries as "already seen" so a User entry that duplicates a Machine
 directory is still removed.
 
 ## Scope indication (list view)
-Each entry in the default list shows a colored scope tag indicating where it
-comes from, determined by membership of its normalized key in the Machine vs
-User PATH key sets (not by position):
-- `[system]` magenta — in the Machine PATH
-- `[user]` cyan — in the User PATH
-- `[both]` blue — in both
-- `[session]` gray — in neither registry value (injected into the live process)
+Each entry in the default list shows a colored scope tag:
+- `[system]` magenta — backed by the Machine PATH
+- `[user]` cyan — backed by the User PATH
+- `[both]` blue — backed by both
+- `[session]` gray — injected into the live process (no backing registry entry,
+  or a surplus occurrence beyond what the registry holds)
+
+Tags are computed by **occurrence counting**, not set membership: the Machine and
+User PATHs each supply a fixed count per normalized key; entries are walked in
+order and each registry-backed occurrence is consumed. A surplus occurrence (more
+than the registry supplies) is tagged `[session]`. This correctly handles a path
+that the registry holds once but the shell injects again at startup (e.g. pwsh
+prepending `$PSHOME` over the Machine entry): the first occurrence is `[system]`,
+the extra one is `[session]` and is the one flagged as a duplicate.
 
 A legend is printed above the summary.
 
