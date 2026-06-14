@@ -78,17 +78,18 @@ static class Renderer
         WriteLine("Newly-launched programs pick this up; already-open shells need a restart.", ConsoleColor.Yellow);
     }
 
-    public static void RenderNeedsElevation(string exePath, string command)
+    public static void RenderNeedsElevation(string commandLine)
     {
         WriteLine("error: writing the system (Machine) PATH requires administrator rights.", ConsoleColor.Red);
-        Console.WriteLine("Re-run the same command from an elevated terminal:");
-        Console.WriteLine($"  {exePath} --machine {command} --apply");
-        Console.WriteLine("Or launch it elevated from here:");
-        Console.WriteLine($"  Start-Process '{exePath}' -Verb RunAs -ArgumentList '--machine','{command}','--apply'");
+        Console.WriteLine("Re-run your command from an elevated terminal, e.g.:");
+        Console.WriteLine($"  {commandLine}");
     }
 
     public static void RenderNothingToDo(string scopeLabel) =>
         Console.WriteLine($"{scopeLabel} is already clean — nothing to do.");
+
+    public static void RenderRemoveNotFound(string targetLabel, string path) =>
+        WriteLine($"warning: not in {targetLabel} (it may be system- or session-scoped): {path}", ConsoleColor.Yellow);
 
     public static void RenderError(string message)
     {

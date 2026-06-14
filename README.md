@@ -55,6 +55,8 @@ listpath                       List PATH components, flagging problems and scope
 
 listpath --clean               Preview a cleaned PATH (dry-run).
 listpath --optimize            Preview a cleaned + reordered PATH (dry-run).
+listpath --remove <path>       Preview removing the named entry (repeatable).
+listpath --prune               Interactively pick entries to remove.
 listpath ... --apply           Persist the change (writes a backup first).
 
 Target (default --user):
@@ -133,6 +135,18 @@ the exact restore command. After writing it broadcasts `WM_SETTINGCHANGE`.
 - Machine PATH: `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`
   — requires an elevated shell. Without it, `--machine --apply` refuses **before
   writing** and prints the elevated retry command (exit 3).
+
+### Pruning specific entries
+`--clean`/`--optimize` only touch duplicates, missing, and invalid entries. To
+remove a *valid* entry you simply don't want (e.g. a redundant 32-bit tool):
+
+- `listpath --remove "<path>"` — repeatable, matched by normalized key (case /
+  trailing-slash / %VAR% insensitive), dry-run by default, `--apply` to persist.
+- `listpath --prune` — interactive checkbox picker over the target's entries.
+
+Both are surgical (they touch only what you select) and share the same backup +
+lossless apply + elevation rules. Use `--machine` to target the system PATH.
+See `docs/path-pruning-candidates.md` for saved cleanup candidates.
 
 ## Troubleshooting
 

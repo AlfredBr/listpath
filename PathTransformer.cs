@@ -19,6 +19,18 @@ static class PathTransformer
         return new TransformResult(kept, removed);
     }
 
+    /// <summary>
+    /// Surgical removal: keeps every entry except the specific instances in
+    /// <paramref name="toRemove"/>. Order, %VAR% text, and any existing
+    /// duplicates among the survivors are preserved.
+    /// </summary>
+    public static TransformResult Remove(IReadOnlyList<PathEntry> entries, IReadOnlySet<PathEntry> toRemove)
+    {
+        var kept = entries.Where(e => !toRemove.Contains(e)).ToList();
+        var removed = entries.Where(e => toRemove.Contains(e)).ToList();
+        return new TransformResult(kept, removed);
+    }
+
     /// <summary>Cleans, then reorders: system dirs first, then grouped by tool root.</summary>
     public static TransformResult Optimize(IReadOnlyList<PathEntry> entries)
     {
