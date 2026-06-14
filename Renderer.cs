@@ -75,7 +75,7 @@ static class Renderer
         Console.WriteLine("Restore it with" + (machine ? " (in an elevated shell)" : "") + ":");
         var scope = machine ? "Machine" : "User";
         Console.WriteLine($"  [Environment]::SetEnvironmentVariable('PATH', (Get-Content -Raw '{backupPath}'), '{scope}')");
-        WriteLine("Open shells won't see the change until restarted.", ConsoleColor.Yellow);
+        WriteLine("Newly-launched programs pick this up; already-open shells need a restart.", ConsoleColor.Yellow);
     }
 
     public static void RenderNeedsElevation(string exePath, string command)

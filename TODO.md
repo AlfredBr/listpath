@@ -28,6 +28,9 @@ Spec: `docs/superpowers/specs/2026-06-13-path-edit-commands-design.md`
   removes dup/missing/empty, backs up the raw previous value, and leaves the real
   PATH untouched.
 
-## Notes / not yet done
-- [ ] Optional: broadcast `WM_SETTINGCHANGE` after apply so Explorer-launched
-  processes pick up the change without a reboot.
+- [x] Broadcast `WM_SETTINGCHANGE` after apply so newly-launched processes pick up
+  the change without a reboot. (PathStore.BroadcastEnvironmentChange.)
+
+## Roadmap
+- [ ] Automated test project (xUnit) around the pure transforms.
+- [ ] Preference to keep `%VAR%` vs literal form when both exist as duplicates.

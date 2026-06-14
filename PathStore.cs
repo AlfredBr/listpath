@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using Microsoft.Win32;
 
@@ -92,7 +93,35 @@ static class PathStore
         using var key = OpenKey(target, writable: true)
             ?? throw new InvalidOperationException("Environment registry key not found.");
         key.SetValue("Path", newRaw, RegistryValueKind.ExpandString);
+        BroadcastEnvironmentChange();
         return backup;
+    }
+
+    const int HwndBroadcast = 0xffff;
+    const uint WmSettingChange = 0x001A;
+    const uint SmtoAbortIfHung = 0x0002;
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessageTimeout(
+        IntPtr hWnd, uint msg, IntPtr wParam, string lParam,
+        uint flags, uint timeoutMs, out IntPtr result);
+
+    /// <summary>
+    /// Notifies the shell that the environment changed so newly-launched processes
+    /// pick up the new PATH without a reboot. Best-effort: already-running shells
+    /// keep their cached copy. Failures here must not fail the apply.
+    /// </summary>
+    static void BroadcastEnvironmentChange()
+    {
+        try
+        {
+            SendMessageTimeout((IntPtr)HwndBroadcast, WmSettingChange, IntPtr.Zero,
+                "Environment", SmtoAbortIfHung, 5000, out _);
+        }
+        catch
+        {
+            // Non-fatal; the value is already written.
+        }
     }
 
     static RegistryKey? OpenKey(PathTarget target, bool writable) => target switch
