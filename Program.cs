@@ -127,17 +127,7 @@ static class Cli
             return 3;
         }
 
-        try
-        {
-            var backup = PathStore.Apply(target, rawPath, result.ToPathString());
-            Renderer.RenderApplied(command.TrimStart('-'), label, backup, target == PathTarget.Machine);
-            return 0;
-        }
-        catch (Exception ex)
-        {
-            Renderer.RenderError($"failed to write {label}: {ex.Message}");
-            return 1;
-        }
+        return ApplyResult(target, rawPath, result, label, command.TrimStart('-'));
     }
 
     static int RemoveCommand(PathTarget target, bool apply, List<string> removePaths)
