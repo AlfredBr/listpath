@@ -14,9 +14,16 @@ enum PathTarget { User, Machine }
 /// </summary>
 static class PathStore
 {
-    const string UserSubKey = "Environment";
     const string MachineSubKey =
         @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+
+    // The User PATH lives in HKCU\Environment. Tests may redirect it to a
+    // throwaway HKCU subkey via LISTPATH_TEST_HKCU_SUBKEY so apply can be
+    // exercised end-to-end without touching the real PATH. Unset in normal use.
+    static string UserSubKey =>
+        Environment.GetEnvironmentVariable("LISTPATH_TEST_HKCU_SUBKEY") is { Length: > 0 } o
+            ? o
+            : "Environment";
 
     // ---- expanded values (list view / scope tagging) ------------------------
 

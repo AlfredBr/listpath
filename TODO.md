@@ -22,10 +22,12 @@ Spec: `docs/superpowers/specs/2026-06-13-path-edit-commands-design.md`
   and writes back as `REG_EXPAND_SZ`, preserving `%VAR%` references and value type
   for both User and Machine. (Closes the prior v1 `REG_SZ` caveat.)
 
-## Notes / not yet verified
-- [ ] End-to-end `--apply` was NOT live-tested against a real registry value (doing
-  so corrupted the real PATH during dev — see memory). Dry-run transform + raw
-  preservation + the write-as-ExpandString API are each verified separately. Verify
-  apply via a throwaway registry target before trusting it blind.
+## Notes
+- [x] End-to-end `--apply` verified against a throwaway HKCU key via the
+  `LISTPATH_TEST_HKCU_SUBKEY` test seam: writes `REG_EXPAND_SZ`, preserves `%VAR%`,
+  removes dup/missing/empty, backs up the raw previous value, and leaves the real
+  PATH untouched.
+
+## Notes / not yet done
 - [ ] Optional: broadcast `WM_SETTINGCHANGE` after apply so Explorer-launched
   processes pick up the change without a reboot.
