@@ -147,7 +147,9 @@ static class Cli
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in removePaths)
         {
-            if (PathInspector.TryNormalize(p, out var key, out _) && present.Contains(key))
+            if (!PathInspector.TryNormalize(p, out var key, out _))
+                Renderer.RenderError($"could not parse path: {p}");
+            else if (present.Contains(key))
                 keys.Add(key);
             else
                 Renderer.RenderRemoveNotFound(label, p);

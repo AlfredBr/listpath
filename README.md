@@ -55,8 +55,8 @@ listpath                       List PATH components, flagging problems and scope
 
 listpath --clean               Preview a cleaned PATH (dry-run).
 listpath --optimize            Preview a cleaned + reordered PATH (dry-run).
-  listpath --remove <path>   Preview removing the named entry (repeatable).
-  listpath --prune           Interactively pick entries to remove.
+listpath --remove <path>       Preview removing the named entry (repeatable).
+listpath --prune               Interactively pick entries to remove.
 listpath ... --apply           Persist the change (writes a backup first).
 
 Target (default --user):
