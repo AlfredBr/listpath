@@ -5,6 +5,8 @@
 //   listpath ... --apply              persist the change (Machine needs admin)
 //   listpath --help
 
+using Spectre.Console;
+
 return Cli.Run(args);
 
 static class Cli
@@ -193,8 +195,65 @@ static class Cli
 
     static int PruneCommand(PathTarget target)
     {
-        Renderer.RenderError("--prune is not implemented yet.");
-        return 2;
+        if (Console.IsInputRedirected)
+        {
+            Renderer.RenderError("--prune needs an interactive console. Use --remove <path> instead.");
+            return 2;
+        }
+
+        var label = PathStore.Label(target);
+        var rawPath = PathStore.ReadRaw(target);
+        var entries = PathInspector.Analyze(rawPath);
+        if (entries.Count == 0)
+        {
+            Renderer.RenderNothingToDo(label);
+            return 0;
+        }
+
+        var prompt = new MultiSelectionPrompt<PathEntry>()
+            .Title($"Select entries to remove from your [yellow]{Markup.Escape(label)}[/]:")
+            .NotRequired()
+            .PageSize(20)
+            .MoreChoicesText("[grey](move up/down for more)[/]")
+            .InstructionsText("[grey](space toggles, enter confirms, nothing selected = cancel)[/]")
+            .UseConverter(e => Markup.Escape($"{e.Index,3}. {e.Raw.Trim()}{StatusHint(e)}"));
+        foreach (var e in entries) prompt.AddChoice(e);
+
+        var chosen = AnsiConsole.Prompt(prompt);
+        if (chosen.Count == 0)
+        {
+            Console.WriteLine("Nothing selected — no changes.");
+            return 0;
+        }
+
+        var toRemove = chosen.ToHashSet();
+        var result = PathTransformer.Remove(entries, toRemove);
+        Renderer.RenderDiff("remove", label, result, reordered: false);
+
+        var n = result.Removed.Count;
+        if (!AnsiConsole.Confirm($"Apply removing {n} entr{(n == 1 ? "y" : "ies")} to your {label}?", defaultValue: false))
+        {
+            Console.WriteLine("Cancelled — no changes.");
+            return 0;
+        }
+
+        if (target == PathTarget.Machine && !PathStore.IsElevated())
+        {
+            Renderer.RenderNeedsElevation($"{Environment.ProcessPath} --machine --prune");
+            return 3;
+        }
+
+        return ApplyResult(target, rawPath, result, label, "prune");
+    }
+
+    static string StatusHint(PathEntry e)
+    {
+        if (e.Status.HasFlag(EntryStatus.Empty)) return "  (empty)";
+        if (e.Status.HasFlag(EntryStatus.InvalidChars)) return "  (invalid)";
+        if (e.Status.HasFlag(EntryStatus.Missing)) return "  (missing)";
+        if (e.Status.HasFlag(EntryStatus.NotADirectory)) return "  (not a folder)";
+        if (e.Status.HasFlag(EntryStatus.Duplicate)) return "  (duplicate)";
+        return "";
     }
 
     static bool IsProblem(PathEntry e) =>
