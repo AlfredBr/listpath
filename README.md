@@ -7,7 +7,7 @@ system `PATH` — safely, with dry-run previews and automatic backups.
 ```
  1. ✅ [system]  C:\Windows\System32
  2. ❌ [user]    C:\Tools\gone            (missing)
- 3. ⚠️  [both]   c:\windows\system32\     (duplicate of #1)
+ 3. ⚠️ [both]   c:\windows\system32\     (duplicate of #1)
  4. 📄 [user]    C:\Users\me\notes.txt    (not a folder)
 
 Scope:  [system] machine   [user] user   [both] both   [session] process-only
